@@ -10,6 +10,7 @@ const { _electron } = await import(process.env.PLAYWRIGHT_PATH || '/opt/npm-tool
 
 const GOOD = '<context>\nMy 2019 F-150 has a P0171 code and runs rough at idle. I replaced the MAF sensor for $240 and nothing changed.\n</context>\n<task>\nHelp me find the cause. Rank likely causes and state assumptions.\n</task>';
 const seen = [];
+const pulled = ['fake-1'];
 const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', c => body += c);
@@ -18,6 +19,13 @@ const server = http.createServer((req, res) => {
     const sys = (j.messages && j.messages[0] && j.messages[0].content) || '';
     const user = (j.messages && j.messages[1] && j.messages[1].content) || '';
     let text;
+    if (req.url === '/api/version') { res.setHeader('content-type', 'application/json'); return res.end('{"version":"0.12.6"}'); }
+    if (req.url === '/api/tags') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ models: pulled.map(name => ({ name })) })); }
+    if (req.url === '/api/pull') {
+      res.setHeader('content-type', 'application/x-ndjson');
+      res.write('{"status":"pulling manifest"}\n{"status":"downloading","total":100,"completed":40}\n');
+      return setTimeout(() => { pulled.push(j.model); res.end('{"status":"downloading","total":100,"completed":100}\n{"status":"success"}\n'); }, 300);
+    }
     if (req.url.endsWith('/models')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'fake-1' }] })); }
     if (sys.includes('decide what a strong model would need')) { seen.push('diagnose'); text = JSON.stringify({ goal: 'g', stated_facts: ['P0171'], questions: [{ q: 'Is the engine the 5.0L V8 or the 3.5L EcoBoost?', why: 'Different known causes' }] }); }
     else if (sys.includes('rewrite a rough request')) { seen.push('draft:' + (user.includes('EcoBoost') ? 'with-answer' : 'no-answer')); text = user.includes('EcoBoost') ? GOOD + '\nEngine: 3.5L EcoBoost.' : GOOD; }
@@ -79,6 +87,19 @@ await page.click('button:has-text("Find my models")');
 await page.waitForFunction(() => document.querySelectorAll('#model-list option').length === 1);
 check('lists models from the server', true);
 await page.screenshot({ path: path.join(data, '4-settings.png') });
+
+await page.waitForSelector('#ollama-card .chip.good');
+check('settings detects the running Ollama', (await page.locator('#ollama-card .chip.good').innerText()).includes('0.12.6'));
+await page.fill('#pull-name', 'llama3.2:3b');
+await page.click('button:has-text("Download model")');
+await page.waitForFunction(() => /Installed: [^\n]*llama3\.2:3b/.test(document.querySelector('#ollama-card')?.innerText || ''), null, { timeout: 15000 });
+check('one-click model download installs it and refreshes the list', pulled.includes('llama3.2:3b'));
+await page.screenshot({ path: path.join(data, '5-ollama.png') });
+
+await page.selectOption('#prov', 'groq');
+await page.waitForSelector('button:has-text("Get a free key")');
+check('free providers show a free note and a key link', (await page.locator('.hint').first().innerText()).includes('Free'));
+await page.selectOption('#prov', 'ollama');
 
 const isolated = await page.evaluate(() => ({ req: typeof require, proc: typeof process, aim: typeof window.aim }));
 check('renderer has no Node access, only the aim bridge', isolated.req === 'undefined' && isolated.proc === 'undefined' && isolated.aim === 'object', JSON.stringify(isolated));

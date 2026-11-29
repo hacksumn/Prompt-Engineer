@@ -17,6 +17,13 @@ contextBridge.exposeInMainWorld('aim', {
     ipcRenderer.on('optimize:progress', fn);
     return () => ipcRenderer.removeListener('optimize:progress', fn);
   },
+  ollamaStatus: () => call('ollama:status'),
+  ollamaPull: model => call('ollama:pull', model),
+  onPullProgress: cb => {
+    const fn = (_e, p) => cb(p);
+    ipcRenderer.on('ollama:progress', fn);
+    return () => ipcRenderer.removeListener('ollama:progress', fn);
+  },
   library: {
     list: () => call('library:list'),
     save: item => call('library:save', item),

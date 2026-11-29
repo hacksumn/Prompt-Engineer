@@ -33,7 +33,7 @@
 
   const state = {
     view: 'optimize',
-    settings: null, hasKey: {}, providers: {}, secureStorage: true,
+    settings: null, hasKey: {}, providers: {}, secureStorage: true, suggested: [], ollama: null, pull: null,
     opt: { phase: 'idle', input: '', target: 'claude', questions: [], answers: [], diagnosis: null, result: null, error: '', progress: '', test: null, testing: false, savedId: null, title: '' }
   };
 
@@ -43,7 +43,7 @@
   async function loadSettings() {
     const r = await window.aim.getSettings();
     if (!r.ok) { toast(r.error); return; }
-    state.settings = r.settings; state.hasKey = r.hasKey; state.providers = r.providers; state.secureStorage = r.secureStorage;
+    state.settings = r.settings; state.hasKey = r.hasKey; state.providers = r.providers; state.secureStorage = r.secureStorage; state.suggested = r.suggestedModels || [];
     state.opt.target = state.opt.target || r.settings.target;
   }
 
@@ -223,13 +223,14 @@
     const model = h('input', { type: 'text', id: 'model', list: 'model-list', placeholder: 'Pick or type a model name', 'aria-label': 'Model' });
     model.value = s.models[s.provider] || '';
     const card = h('div', { class: 'card' },
-      h('label', { for: 'prov' }, 'Provider'), prov, h('div', { style: null, class: 'hint' }, ' '));
+      h('label', { for: 'prov' }, 'Provider'), prov, p.free ? h('div', { class: 'hint', text: p.free }) : null);
     if (p.needsKey || s.provider === 'custom') {
       const key = h('input', { type: 'password', id: 'key', placeholder: state.hasKey[s.provider] ? 'A key is saved. Type a new one to replace it.' : 'Paste your API key', autocomplete: 'off', 'aria-label': 'API key' });
       card.append(h('label', { for: 'key' }, 'API key'),
         h('div', { class: 'inline' }, key,
           h('button', { class: 'btn ghost', onclick: async () => { const r = await window.aim.setKey(s.provider, key.value); if (!r.ok) { toast(r.error); return; } key.value = ''; state.hasKey[s.provider] = r.hasKey; toast('Key saved'); render(); } }, 'Save key'),
           state.hasKey[s.provider] ? h('button', { class: 'btn danger', onclick: async () => { await window.aim.setKey(s.provider, ''); state.hasKey[s.provider] = false; toast('Key removed'); render(); } }, 'Remove') : null),
+        p.keyUrl ? h('div', { class: 'row tight' }, h('button', { class: 'btn ghost', onclick: () => window.aim.openExternal(p.keyUrl) }, 'Get a free key')) : null,
         h('div', { class: 'hint', text: 'Stored encrypted with Windows. It never goes into the app window itself.' }));
     }
     if (s.provider === 'ollama' || s.provider === 'custom') {
@@ -250,10 +251,46 @@
     rounds.addEventListener('change', async () => { const r = await window.aim.saveSettings({ maxRounds: Number(rounds.value) }); if (r.ok) { state.settings = r.settings; rounds.value = String(r.settings.maxRounds); toast('Saved'); } });
     const mode = h('select', { id: 'mode', onchange: async e => { const r = await window.aim.saveSettings({ mode: e.target.value }); if (r.ok) state.settings = r.settings; } },
       h('option', { value: 'full', selected: s.mode === 'full' }, 'Thorough (as long as the task needs)'), h('option', { value: 'minimal', selected: s.mode === 'minimal' }, 'Short (only what changes the answer)'));
-    root.append(card, h('div', { class: 'card' },
+    root.append(card);
+    if (s.provider === 'ollama') root.append(renderOllama());
+    root.append(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('div', {}, h('label', { for: 'rounds', text: 'Fix-it rounds (0 to 4)' }), rounds), h('div', {}, h('label', { for: 'mode', text: 'Style' }), mode)),
       h('div', { class: 'hint', text: 'Each round is one grading call plus one rewrite call. More rounds cost more and usually help less after the second.' })));
     return root;
+  }
+
+  function renderOllama() {
+    const o = state.ollama;
+    const card = h('div', { class: 'card', id: 'ollama-card' }, h('h3', { text: 'Free setup on this PC' }));
+    if (!o) { card.append(h('div', { class: 'hint', text: 'Checking for Ollama…' })); window.aim.ollamaStatus().then(r => { state.ollama = r.ok ? r : { running: false, models: [], version: '' }; if (state.view === 'settings') render(); }); return card; }
+    if (!o.running) {
+      card.append(h('p', { class: 'sub', text: 'Ollama is not running. Install it once (free), open it, then press Check again. After that this screen can download a model for you.' }),
+        h('div', { class: 'row tight' },
+          h('button', { class: 'btn', onclick: () => window.aim.openExternal('https://ollama.com/download') }, 'Download Ollama'),
+          h('button', { class: 'btn ghost', onclick: () => { state.ollama = null; render(); } }, 'Check again')));
+      return card;
+    }
+    card.append(h('p', { class: 'meta' }, h('span', { class: 'chip good', text: 'Ollama ' + o.version + ' is running' }), h('span', { class: 'chip', text: o.models.length + ' model' + (o.models.length === 1 ? '' : 's') + ' installed' })));
+    if (o.models.length) {
+      card.append(h('div', { class: 'hint', text: 'Installed: ' + o.models.join(', ') + '. Type one of these in the Model box above.' }));
+    }
+    const input = h('input', { type: 'text', id: 'pull-name', placeholder: 'Model to download, for example ' + ((state.suggested[1] || {}).model || 'qwen2.5:7b'), 'aria-label': 'Model to download', disabled: Boolean(state.pull) });
+    const btn = h('button', { class: 'btn', disabled: Boolean(state.pull), onclick: async () => {
+      const name = input.value.trim(); if (!name) { toast('Type a model name first.'); return; }
+      state.pull = { text: 'Starting…' }; render();
+      const off = window.aim.onPullProgress(p => { state.pull = { text: p.status + (p.percent != null ? ' ' + p.percent + '%' : '') }; const e = document.getElementById('pull-status'); if (e) e.textContent = state.pull.text; });
+      const r = await window.aim.ollamaPull(name);
+      off(); state.pull = null;
+      if (!r.ok) { if (!r.cancelled) toast(r.error); render(); return; }
+      state.ollama = { running: true, version: r.version, models: r.models };
+      const st = await window.aim.getSettings(); if (st.ok) state.settings = st.settings;
+      toast('Downloaded ' + r.model); render();
+    } }, 'Download model');
+    card.append(...[h('label', { for: 'pull-name', text: 'Download a model' }), h('div', { class: 'inline' }, input, btn, state.pull ? h('button', { class: 'btn ghost', onclick: () => window.aim.cancel() }, 'Cancel') : null),
+      state.pull ? h('div', { class: 'status', id: 'pull-status-row' }, h('div', { class: 'spin' }), h('div', { id: 'pull-status', text: state.pull.text })) : null,
+      h('div', { class: 'hint' }, 'Suggestions: ' + state.suggested.map(x => x.model + ' (' + x.note + ')').join(' · ')),
+      h('div', { class: 'hint', text: 'Small local models write weaker prompts than the big cloud ones. If results disappoint, try Groq or Gemini free tiers instead.' })].filter(Boolean));
+    return card;
   }
 
   async function render() {

@@ -16,8 +16,8 @@ function writeJsonAtomic(file, value) {
 }
 
 const DEFAULTS = {
-  provider: 'anthropic',
-  models: { anthropic: '', openai: '', xai: '', ollama: '', custom: '' },
+  provider: 'ollama',
+  models: { ollama: '', groq: '', gemini: '', openrouter: '', anthropic: '', openai: '', xai: '', custom: '' },
   baseUrls: { custom: '', ollama: 'http://localhost:11434/v1' },
   target: 'claude',
   mode: 'full',

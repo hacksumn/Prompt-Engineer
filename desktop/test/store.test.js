@@ -11,7 +11,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aim-store-'));
 
 test('settings: defaults, merge and clamping', () => {
   const s = createStore(tmp(), fakeCrypto);
-  assert.equal(s.getSettings().provider, 'anthropic');
+  assert.equal(s.getSettings().provider, 'ollama');
   const n = s.saveSettings({ provider: 'openai', models: { openai: 'gpt-x' }, maxRounds: 99, mode: 'weird' });
   assert.equal(n.models.openai, 'gpt-x');
   assert.equal(n.models.anthropic, '');
@@ -80,6 +80,6 @@ test('corrupt files fall back to defaults instead of crashing', () => {
   fs.writeFileSync(path.join(dir, 'settings.json'), '{{{');
   fs.writeFileSync(path.join(dir, 'library.json'), '{"not":"array"}');
   const s = createStore(dir, fakeCrypto);
-  assert.equal(s.getSettings().provider, 'anthropic');
+  assert.equal(s.getSettings().provider, 'ollama');
   assert.deepEqual(s.readLibrary(), []);
 });

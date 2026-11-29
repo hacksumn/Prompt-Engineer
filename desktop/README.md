@@ -20,9 +20,10 @@ The web app is unchanged. This is a separate app in `desktop/`.
 
 1. Download the installer or portable `.exe` from the **Releases** page (or the build artifact from **Actions → Build Windows desktop app**).
 2. Windows SmartScreen will warn because the app is not code-signed. Choose **More info → Run anyway**.
-3. Open **Settings**, pick a provider, paste an API key, press **Find my models**, choose one.
-   - Anthropic, OpenAI and xAI need your own API key. You pay that provider for usage. One optimization is between 3 and 7 model calls (with the default 2 fix-it rounds).
-   - **Ollama** runs models on your PC for free: install Ollama, pull a model, choose "Ollama" here. Small local models write noticeably weaker prompts, so use the largest one your machine can run.
+3. Open **Settings** and pick one of the free options:
+   - **Ollama (free, runs on your PC, no account):** press *Download Ollama*, install and open it, press *Check again*, then type a model name (for example `qwen2.5:7b`) and press *Download model*. The app shows the download progress and selects the model. Small local models write weaker prompts than big cloud ones, and a 7B to 8B model wants about 8 GB of RAM.
+   - **Groq, Google Gemini, OpenRouter (free tiers, free key, no card as far as their docs state):** press *Get a free key*, paste it, press *Find my models*, pick one. Free tiers have request limits: OpenRouter's `:free` models allow 20 requests a minute and 50 a day (one optimization uses 3 to 7 requests, so set *Fix-it rounds* to 0 or 1 to stretch it). If a limit is hit, the app retries twice, then tells you in plain words.
+   - Anthropic, OpenAI and xAI are paid and need your own key.
 4. Optimize → Save to library. **Library → Import from web app** accepts the export file from the web version.
 
 ## Privacy and security

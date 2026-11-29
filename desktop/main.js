@@ -5,6 +5,7 @@ const path = require('path');
 const { createStore } = require('./src/store');
 const providers = require('./src/providers');
 const pipeline = require('./src/pipeline');
+const ollama = require('./src/ollama');
 
 if (process.env.AIM_USER_DATA) app.setPath('userData', process.env.AIM_USER_DATA);
 
@@ -65,7 +66,8 @@ function registerIpc() {
   handle('settings:get', () => {
     const s = store.getSettings();
     return { ok: true, settings: s, hasKey: Object.fromEntries(Object.keys(providers.PROVIDERS).map(k => [k, store.hasKey(k)])), secureStorage: store.keysAvailable(),
-      providers: Object.fromEntries(Object.entries(providers.PROVIDERS).map(([k, v]) => [k, { label: v.label, needsKey: v.needsKey, baseUrl: v.baseUrl }])) };
+      providers: Object.fromEntries(Object.entries(providers.PROVIDERS).map(([k, v]) => [k, { label: v.label, needsKey: v.needsKey, baseUrl: v.baseUrl, free: v.free || '', keyUrl: v.keyUrl || '' }])),
+      suggestedModels: ollama.SUGGESTED };
   });
   handle('settings:save', (_e, patch) => {
     const allowed = ['provider', 'models', 'baseUrls', 'target', 'mode', 'maxRounds'];
@@ -82,6 +84,18 @@ function registerIpc() {
   handle('models:list', async () => {
     const cfg = activeConfig();
     return { ok: true, models: await providers.listModels(cfg) };
+  });
+
+  handle('ollama:status', async () => ({ ok: true, ...(await ollama.status(store.getSettings().baseUrls.ollama)) }));
+  handle('ollama:pull', async (event, model) => {
+    const job = startJob(event);
+    try {
+      await ollama.pull(store.getSettings().baseUrls.ollama, model, { signal: job.ac.signal, onProgress: p => { if (!event.sender.isDestroyed()) event.sender.send('ollama:progress', p); } });
+      const st = await ollama.status(store.getSettings().baseUrls.ollama);
+      const cur = store.getSettings();
+      if (!cur.models.ollama) store.saveSettings({ models: { ollama: String(model).trim() } });
+      return { ok: true, ...st, model: String(model).trim() };
+    } finally { job.done(); }
   });
 
   handle('optimize:diagnose', async (event, { input, target }) => {

@@ -9,10 +9,13 @@
 const ANTHROPIC_VERSION = '2023-06-01';
 
 const PROVIDERS = {
-  anthropic: { label: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com', needsKey: true, kind: 'anthropic' },
-  openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', needsKey: true, kind: 'openai' },
-  xai: { label: 'xAI (Grok)', baseUrl: 'https://api.x.ai/v1', needsKey: true, kind: 'compat' },
-  ollama: { label: 'Ollama (runs on this PC)', baseUrl: 'http://localhost:11434/v1', needsKey: false, kind: 'compat' },
+  ollama: { label: 'Ollama (free, runs on this PC)', baseUrl: 'http://localhost:11434/v1', needsKey: false, kind: 'compat', free: 'Runs on your computer. No account, no cost, nothing leaves your PC.' },
+  groq: { label: 'Groq (free tier)', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true, kind: 'compat', free: 'Free plan with a free key. Daily and per-minute limits apply.', keyUrl: 'https://console.groq.com/keys' },
+  gemini: { label: 'Google Gemini (free tier)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true, kind: 'compat', stripModelPrefix: 'models/', free: 'Free tier with a free key from Google AI Studio. Limits apply and can change.', keyUrl: 'https://aistudio.google.com/apikey' },
+  openrouter: { label: 'OpenRouter (free models)', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, kind: 'compat', freeOnly: true, free: 'Models ending in :free cost $0. Limit: 20 requests a minute and 50 a day (1,000 a day after buying $10 of credit). One optimization uses 3 to 7 requests.', keyUrl: 'https://openrouter.ai/keys' },
+  anthropic: { label: 'Anthropic (Claude, paid)', baseUrl: 'https://api.anthropic.com', needsKey: true, kind: 'anthropic' },
+  openai: { label: 'OpenAI (paid)', baseUrl: 'https://api.openai.com/v1', needsKey: true, kind: 'openai' },
+  xai: { label: 'xAI (Grok, paid)', baseUrl: 'https://api.x.ai/v1', needsKey: true, kind: 'compat' },
   custom: { label: 'Other OpenAI-compatible', baseUrl: '', needsKey: false, kind: 'compat' }
 };
 
@@ -39,6 +42,7 @@ function assertBase(url) {
 
 function errorMessage(body, status) {
   const m = body && body.error && (body.error.message || body.error.type);
+  if (status === 429) return 'Rate limit reached' + (m ? ': ' + String(m).slice(0, 300) : '') + '. Free tiers allow only so many requests; wait a minute, lower the fix-it rounds in Settings, or switch provider.';
   if (m) return String(m).slice(0, 600);
   return 'The provider returned HTTP ' + status + '.';
 }
@@ -60,17 +64,33 @@ function describeFetchError(e) {
   return 'Could not reach the provider: ' + (e && e.message ? e.message : 'network error');
 }
 
-async function post(url, headers, body, { signal, fetchImpl, timeoutMs }) {
-  let res;
-  try {
-    res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: withTimeout(signal, timeoutMs) });
-  } catch (e) {
-    const err = new ProviderError(describeFetchError(e));
-    err.cancelled = e && e.name === 'AbortError';
-    throw err;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function retryDelayMs(res, attempt) {
+  const h = res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : null;
+  const secs = h ? Number(h) : NaN;
+  if (Number.isFinite(secs) && secs >= 0) return Math.min(secs, 30) * 1000;
+  return Math.min(2000 * 2 ** attempt, 15000);
+}
+
+/** POST with up to 2 retries on 429 / 502 / 503 / 529, honouring Retry-After. Free tiers rate-limit often. */
+async function post(url, headers, body, { signal, fetchImpl, timeoutMs, sleepImpl = sleep, retries = 2 }) {
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    try {
+      res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: withTimeout(signal, timeoutMs) });
+    } catch (e) {
+      const err = new ProviderError(describeFetchError(e));
+      err.cancelled = e && e.name === 'AbortError';
+      throw err;
+    }
+    if ([429, 502, 503, 529].includes(res.status) && attempt < retries) {
+      await sleepImpl(retryDelayMs(res, attempt));
+      continue;
+    }
+    const json = await readJson(res);
+    return { res, json };
   }
-  const json = await readJson(res);
-  return { res, json };
 }
 
 function usageOf(kind, json) {
@@ -83,7 +103,7 @@ function usageOf(kind, json) {
  * Send one system+user request and return { text, usage, truncated }.
  * cfg: { provider, baseUrl, apiKey, model }
  */
-async function complete(cfg, { system, user, maxTokens = 4000, signal, fetchImpl = fetch, timeoutMs = 180000 }) {
+async function complete(cfg, { system, user, maxTokens = 4000, signal, fetchImpl = fetch, timeoutMs = 180000, sleepImpl }) {
   const spec = PROVIDERS[cfg.provider];
   if (!spec) throw new ProviderError('Unknown provider.');
   if (!cfg.model) throw new ProviderError('Choose a model in Settings first.');
@@ -91,7 +111,7 @@ async function complete(cfg, { system, user, maxTokens = 4000, signal, fetchImpl
   const base = cleanBase(cfg.baseUrl || spec.baseUrl);
   if (!base) throw new ProviderError('Enter the server address in Settings first.');
   assertBase(base);
-  const opts = { signal, fetchImpl, timeoutMs };
+  const opts = { signal, fetchImpl, timeoutMs, sleepImpl };
 
   if (spec.kind === 'anthropic') {
     const { res, json } = await post(base + '/v1/messages', {
@@ -158,7 +178,9 @@ async function listModels(cfg, { signal, fetchImpl = fetch } = {}) {
   }
   if (!out.res.ok) throw new ProviderError(errorMessage(out.json, out.res.status), out.res.status);
   const list = Array.isArray(out.json.data) ? out.json.data : Array.isArray(out.json.models) ? out.json.models : [];
-  const ids = list.map(m => (typeof m === 'string' ? m : m && (m.id || m.name))).filter(Boolean).map(String);
+  let ids = list.map(m => (typeof m === 'string' ? m : m && (m.id || m.name))).filter(Boolean).map(String);
+  if (spec.stripModelPrefix) ids = ids.map(id => (id.startsWith(spec.stripModelPrefix) ? id.slice(spec.stripModelPrefix.length) : id));
+  if (spec.freeOnly) { const free = ids.filter(id => id.endsWith(':free') || id === 'openrouter/free'); if (free.length) ids = free; }
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
