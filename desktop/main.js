@@ -167,9 +167,51 @@ function registerIpc() {
     return { ok: true, path: r.filePath };
   });
   handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return { ok: true }; });
-  handle('open:external', (_e, url) => {
-    if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
-    return { ok: true };
+  handle('open:external', async (_e, url) => {
+    if (typeof url !== 'string' || !/^https:\/\//.test(url)) return { ok: false, error: 'Blocked link.' };
+    try { await shell.openExternal(url); return { ok: true }; } catch (e) {
+      clipboard.writeText(url);
+      log('openExternal failed: ' + (e && e.message));
+      return { ok: false, copied: true, error: 'Could not open your browser. The link was copied to your clipboard: ' + url };
+    }
+  });
+
+  // One real, tiny request: proves the key, the model name and the connection all work.
+  handle('provider:test', async () => {
+    const cfg = activeConfig();
+    const t0 = Date.now();
+    const r = await providers.complete({ provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey }, { system: '', user: 'Reply with the single word OK.', maxTokens: 64, timeoutMs: 120000 });
+    return { ok: true, reply: String(r.text).trim().slice(0, 80), ms: Date.now() - t0 };
+  });
+
+  // Windows: download the official Ollama installer from the ollama/ollama GitHub release and start it.
+  const OLLAMA_INSTALLER = 'https://github.com/ollama/ollama/releases/latest/download/OllamaSetup.exe';
+  handle('ollama:install', async event => {
+    if (process.platform !== 'win32') { await shell.openExternal('https://ollama.com/download'); return { ok: true, opened: 'browser' }; }
+    const job = startJob(event);
+    try {
+      const file = path.join(app.getPath('temp'), 'OllamaSetup.exe');
+      const res = await fetch(OLLAMA_INSTALLER, { signal: job.ac.signal });
+      if (!res.ok) throw new Error('The download server returned HTTP ' + res.status + '.');
+      const total = Number(res.headers.get('content-length')) || 0;
+      const out = fs.createWriteStream(file);
+      let done = 0, last = 0;
+      const reader = res.body.getReader();
+      try {
+        for (;;) {
+          const { done: end, value } = await reader.read();
+          if (end) break;
+          if (!out.write(value)) await new Promise(r => out.once('drain', r));
+          done += value.length;
+          if (Date.now() - last > 250 && !event.sender.isDestroyed()) { last = Date.now(); event.sender.send('ollama:progress', { status: 'Downloading the Ollama installer', completed: done, total, percent: total ? Math.round(done / total * 100) : null }); }
+        }
+      } finally { await new Promise(r => out.end(r)); }
+      if (total && done !== total) throw new Error('The download was cut short. Try again.');
+      if (done < 50 * 1024 * 1024) throw new Error('The downloaded file is too small to be the installer. Try again or use ollama.com/download.');
+      const err = await shell.openPath(file);
+      if (err) throw new Error('Windows would not start the installer: ' + err);
+      return { ok: true, opened: 'installer', bytes: done };
+    } finally { job.done(); }
   });
 }
 

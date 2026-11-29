@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('aim', {
     return () => ipcRenderer.removeListener('optimize:progress', fn);
   },
   ollamaStatus: () => call('ollama:status'),
+  ollamaInstall: () => call('ollama:install'),
+  testConnection: () => call('provider:test'),
   ollamaPull: model => call('ollama:pull', model),
   onPullProgress: cb => {
     const fn = (_e, p) => cb(p);

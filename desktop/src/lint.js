@@ -117,7 +117,7 @@ function lint({ input, output, target = 'generic', maxWords = 0 }) {
   }
   if (target === 'chatgpt' && words > 80 && !/^#{1,3}\s|^\*\*[^*\n]+\*\*\s*$/m.test(text)) warnings.push('ChatGPT follows long prompts best with clearly labelled sections.');
 
-  return { ok: errors.length === 0, errors, warnings, stats: { chars: text.length, words, coverage: Math.round(coverage * 100) / 100, missing } };
+  return { ok: errors.length === 0, errors, warnings, stats: { chars: text.length, words, coverage: Math.round(coverage * 100) / 100, missing, anchors: extractAnchors(input) } };
 }
 
 module.exports = { lint, stripWrapper, extractAnchors, missingAnchors, keywordCoverage, balancedTags };

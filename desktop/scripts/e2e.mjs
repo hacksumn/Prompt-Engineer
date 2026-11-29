@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
     if (sys.includes('decide what a strong model would need')) { seen.push('diagnose'); text = JSON.stringify({ goal: 'g', stated_facts: ['P0171'], questions: [{ q: 'Is the engine the 5.0L V8 or the 3.5L EcoBoost?', why: 'Different known causes' }] }); }
     else if (sys.includes('rewrite a rough request')) { seen.push('draft:' + (user.includes('EcoBoost') ? 'with-answer' : 'no-answer')); text = user.includes('EcoBoost') ? GOOD + '\nEngine: 3.5L EcoBoost.' : GOOD; }
     else if (sys.includes('revising a draft')) { seen.push('refine'); text = GOOD; }
-    else if (sys.includes('strict reviewer')) { seen.push('critique'); text = JSON.stringify({ scores: { fidelity: 5, specificity: 4, structure: 5, output_spec: 4, uncertainty: 4, concision: 5 }, problems: [], dropped_facts: [], invented_facts: [], verdict: 'ship' }); }
+    else if (sys.includes('strict reviewer')) { seen.push('critique'); text = JSON.stringify({ scores: { fidelity: 5, specificity: 4, structure: 5, output_spec: 4, restraint: 4, concision: 5 }, problems: [], dropped_facts: [], invented_facts: [], verdict: 'ship' }); }
     else if (sys.includes('compare two answers')) { seen.push('judge'); text = JSON.stringify({ winner: 'A', reason: 'More specific.' }); }
     else { seen.push('run'); text = 'An answer.'; }
     res.setHeader('content-type', 'application/json');
@@ -67,39 +67,60 @@ const out = await page.inputValue('#out');
 check('shows the optimized prompt, including the answer I gave', out === GOOD + '\nEngine: 3.5L EcoBoost.', out);
 check('answer was sent to the draft step', seen.includes('draft:with-answer'), JSON.stringify(seen));
 check('review ran', seen.includes('critique'));
-check('facts chip shows all present', await page.locator('text=Your facts are all present').count() === 1);
+check('facts ledger lists the protected facts', await page.locator('.ledger .chip:text-is("P0171")').count() === 1 && await page.locator('.ledger .chip.miss').count() === 0);
+check('grade bars are drawn', await page.locator('.grade').count() === 6);
 await page.screenshot({ path: path.join(data, '2-result.png') });
 
 await page.click('button:has-text("Save to library")');
-await page.waitForSelector('button:has-text("Saved")');
+await page.waitForSelector('button:has-text("Update saved copy")');
 await page.click('button:has-text("Test it against my original")');
-await page.waitForSelector('text=Test result', { timeout: 15000 });
-check('blind test result is shown', await page.locator('text=Test result').count() === 1);
+await page.waitForSelector('.verdict', { timeout: 15000 });
+check('blind test result is shown', await page.locator('.verdict .big').count() === 1);
 
-await page.click('.nav-btn[data-view=library]');
-await page.waitForSelector('.lib-item');
-check('saved prompt appears in library', (await page.locator('.lib-item pre').first().innerText()).includes('P0171'));
+await page.click('.tab[data-view=library]');
+await page.waitForSelector('.lib-row');
+check('saved prompt appears in library', (await page.locator('.lib-row .preview').first().innerText()).includes('P0171'));
 await page.screenshot({ path: path.join(data, '3-library.png') });
 
-await page.click('.nav-btn[data-view=settings]');
+await page.click('.tab[data-view=settings]');
 await page.waitForSelector('#model');
 await page.click('button:has-text("Find my models")');
 await page.waitForFunction(() => document.querySelectorAll('#model-list option').length === 1);
 check('lists models from the server', true);
 await page.screenshot({ path: path.join(data, '4-settings.png') });
 
-await page.waitForSelector('#ollama-card .chip.good');
-check('settings detects the running Ollama', (await page.locator('#ollama-card .chip.good').innerText()).includes('0.12.6'));
+await page.waitForSelector('#ollama-card .chip');
+check('settings detects the running Ollama', (await page.locator('#ollama-card .chip').first().innerText()).includes('0.12.6'));
+await page.click('#test-conn');
+await page.waitForSelector('.testline.ok');
+check('test connection makes a real request and reports success', true);
 await page.fill('#pull-name', 'llama3.2:3b');
 await page.click('button:has-text("Download model")');
 await page.waitForFunction(() => /Installed: [^\n]*llama3\.2:3b/.test(document.querySelector('#ollama-card')?.innerText || ''), null, { timeout: 15000 });
 check('one-click model download installs it and refreshes the list', pulled.includes('llama3.2:3b'));
 await page.screenshot({ path: path.join(data, '5-ollama.png') });
+await page.setViewportSize({ width: 1280, height: 860 }).catch(() => {});
 
-await page.selectOption('#prov', 'groq');
+await page.click('.route:has-text("Groq")');
 await page.waitForSelector('button:has-text("Get a free key")');
-check('free providers show a free note and a key link', (await page.locator('.hint').first().innerText()).includes('Free'));
-await page.selectOption('#prov', 'ollama');
+check('free providers show a key link', true);
+await page.click('button:has-text("Get a free key")');
+await page.waitForFunction(() => document.querySelector('#toast').classList.contains('on'));
+check('link buttons always give visible feedback', (await page.locator('#toast').innerText()).length > 0);
+await page.click('.route:has-text("Ollama")');
+await page.waitForSelector('#ollama-card');
+check('status pill shows the connected model', (await page.locator('#status').innerText()).includes('fake-1'));
+
+// Ollama not running: the Install button must be present and its fallback link must respond.
+await page.fill('#url', 'http://127.0.0.1:1/v1');
+await page.dispatchEvent('#url', 'change');
+await page.click('.tab[data-view=optimize]');
+await page.click('.tab[data-view=settings]');
+await page.waitForSelector('#install-ollama');
+check('when Ollama is missing, Install Ollama is offered', true);
+await page.click('button:has-text("Open ollama.com instead")');
+await page.waitForFunction(() => document.querySelector('#toast').textContent.length > 0);
+check('open ollama.com button responds', true);
 
 const isolated = await page.evaluate(() => ({ req: typeof require, proc: typeof process, aim: typeof window.aim }));
 check('renderer has no Node access, only the aim bridge', isolated.req === 'undefined' && isolated.proc === 'undefined' && isolated.aim === 'object', JSON.stringify(isolated));
@@ -108,7 +129,7 @@ check('CSP blocks the renderer from making network requests', blocked);
 check('no page errors', errors.length === 0, errors.join(' | '));
 
 fs.writeFileSync(path.join(data, 'screens.txt'), 'ok');
-await app.close();
+await Promise.race([app.close().catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
 server.close();
 console.log('seen:', JSON.stringify(seen)); console.log('screenshots:', data);
 process.exit(results.every(r => r.ok) ? 0 : 1);
