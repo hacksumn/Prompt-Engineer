@@ -9,6 +9,28 @@ const ollama = require('./src/ollama');
 
 if (process.env.AIM_USER_DATA) app.setPath('userData', process.env.AIM_USER_DATA);
 
+// ---- diagnostics: a log file next to the app's data, and visible errors instead of silent failure ----
+let logFile = '';
+function log(msg) {
+  try {
+    if (!logFile) logFile = path.join(app.getPath('userData'), 'aim-studio.log');
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    fs.appendFileSync(logFile, new Date().toISOString() + ' ' + msg + '\n');
+  } catch { /* logging must never crash the app */ }
+}
+let shownFatal = false;
+function fatal(title, e) {
+  const text = e && e.stack ? e.stack : String(e);
+  log('FATAL ' + title + ': ' + text);
+  if (!shownFatal && !process.env.AIM_SELFTEST) {
+    shownFatal = true;
+    try { dialog.showErrorBox('AIM Studio: ' + title, String(e && e.message ? e.message : e) + '\n\nDetails were saved to:\n' + logFile); } catch { /* ignore */ }
+  }
+}
+process.on('uncaughtException', e => fatal('unexpected error', e));
+process.on('unhandledRejection', e => fatal('unexpected error', e));
+log('start ' + app.getVersion() + ' electron ' + process.versions.electron + ' ' + process.platform + ' ' + process.arch);
+
 let store;
 let win;
 const jobs = new Map(); // webContents id -> AbortController
@@ -157,10 +179,39 @@ function createWindow() {
     backgroundColor: '#0f1220', title: 'AIM Studio', autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: true }
   });
-  win.once('ready-to-show', () => win.show());
+  let shown = false;
+  const showOnce = () => { if (!shown) { shown = true; win.show(); } };
+  win.once('ready-to-show', showOnce);
+  setTimeout(showOnce, 4000); // never leave an invisible window if ready-to-show does not fire
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => { log('did-fail-load ' + code + ' ' + desc + ' ' + url); showOnce(); fatal('the window could not load', new Error(desc + ' (' + code + ')')); });
+  win.webContents.on('render-process-gone', (_e, d) => fatal('the window crashed', new Error('reason: ' + d.reason)));
+  win.webContents.on('preload-error', (_e, p, err) => fatal('startup script failed', err));
+  win.webContents.on('console-message', (e, level, message) => {
+    const lv = e && e.level !== undefined ? e.level : level, msg = e && e.message !== undefined ? e.message : message;
+    if (lv === 'error' || lv >= 3) log('renderer error: ' + msg);
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html')).catch(e => fatal('the window could not load', e));
+  if (process.env.AIM_SELFTEST) win.webContents.once('did-finish-load', () => runSelfTest().catch(e => finishSelfTest({ ok: false, error: String(e && e.stack || e) })));
+}
+
+// ---- self-test (used by the Windows build pipeline): proves the real window loads and talks to the main process ----
+function finishSelfTest(result) {
+  try { fs.writeFileSync(process.env.AIM_SELFTEST, JSON.stringify(result, null, 2)); } catch { /* ignore */ }
+  log('selftest ' + JSON.stringify(result));
+  app.exit(result.ok ? 0 : 1);
+}
+async function runSelfTest() {
+  await new Promise(r => setTimeout(r, 1500));
+  const info = await win.webContents.executeJavaScript(`(async () => {
+    const out = { bridge: typeof window.aim, nav: Boolean(document.querySelector('#nav')), heading: (document.querySelector('h1') || {}).textContent || '', nodeLeak: typeof require };
+    try { const r = await window.aim.getSettings(); out.settingsOk = r.ok === true; out.settingsError = r.error || ''; out.provider = r.settings && r.settings.provider; out.secureStorage = r.secureStorage; } catch (e) { out.settingsOk = false; out.settingsError = String(e); }
+    try { const r = await window.aim.ollamaStatus(); out.ollamaCall = r.ok === true; } catch (e) { out.ollamaCall = false; }
+    return out;
+  })()`);
+  const ok = info.bridge === 'object' && info.nav && info.settingsOk && info.ollamaCall && info.nodeLeak === 'undefined' && /\S/.test(info.heading);
+  finishSelfTest({ ok, platform: process.platform, electron: process.versions.electron, info });
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -170,8 +221,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     store = createStore(app.getPath('userData'), cryptoAdapter);
-    registerIpc();
-    createWindow();
+    try { registerIpc(); createWindow(); } catch (e) { fatal('startup failed', e); }
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

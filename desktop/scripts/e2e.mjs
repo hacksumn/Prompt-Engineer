@@ -43,8 +43,8 @@ const port = server.address().port;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-e2e-'));
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ provider: 'ollama', models: { ollama: 'fake-1' }, baseUrls: { ollama: `http://127.0.0.1:${port}/v1` }, target: 'claude' }));
 
-const exe = path.join(here, '..', 'node_modules', 'electron', 'dist', 'electron');
-const app = await _electron.launch({ executablePath: exe, args: [path.join(here, '..'), '--no-sandbox', '--disable-gpu'], env: { ...process.env, AIM_USER_DATA: data } });
+const exe = process.env.AIM_EXE || path.join(here, '..', 'node_modules', 'electron', 'dist', 'electron');
+const app = await _electron.launch({ executablePath: exe, args: [...(process.env.AIM_EXE ? [] : [path.join(here, '..')]), '--no-sandbox', '--disable-gpu'], env: { ...process.env, AIM_USER_DATA: data } });
 const page = await app.firstWindow();
 const errors = [];
 page.on('pageerror', e => errors.push(String(e)));

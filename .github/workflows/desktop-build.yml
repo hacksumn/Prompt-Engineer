@@ -26,6 +26,22 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      - name: Launch the built app on Windows and check it works
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "aim-data"
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $env:AIM_USER_DATA = $data
+          $env:AIM_SELFTEST = Join-Path $PWD "selftest.json"
+          $exe = Join-Path $PWD "dist\win-unpacked\AIM Studio.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem dist | Out-String | Write-Host; throw "win-unpacked exe not found" }
+          $p = Start-Process -FilePath $exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host "TIMED OUT: the app never finished its startup check" }
+          Write-Host "exit code: $($p.ExitCode)"
+          if (Test-Path $env:AIM_SELFTEST) { Get-Content $env:AIM_SELFTEST | Write-Host } else { Write-Host "no selftest result file was written" }
+          $log = Join-Path $data "aim-studio.log"
+          if (Test-Path $log) { Get-Content $log | Write-Host }
+          if ($p.ExitCode -ne 0) { throw "Windows self-test failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: AIM-Studio-windows
