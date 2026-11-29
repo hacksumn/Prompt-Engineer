@@ -1,0 +1,32 @@
+{
+  "name": "aim-studio-desktop",
+  "productName": "AIM Studio",
+  "version": "1.0.0",
+  "description": "Local Windows app that uses an AI model to genuinely rewrite, critique and refine your prompts.",
+  "main": "main.js",
+  "author": "hacksumn",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win nsis portable --x64",
+    "pack": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.hacksumn.aimstudio",
+    "productName": "AIM Studio",
+    "files": ["main.js", "preload.js", "renderer/**", "src/**", "package.json"],
+    "directories": { "output": "dist" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "artifactName": "AIM-Studio-${version}-${arch}.${ext}"
+    },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "portable": { "artifactName": "AIM-Studio-${version}-portable.${ext}" }
+  }
+}
