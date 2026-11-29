@@ -28,8 +28,8 @@ function scripted(steps, log = []) {
 }
 
 const DIAG = JSON.stringify({ goal: 'Find cause of lean code', stated_facts: ['Ford F-150 2019', 'P0171', '$240'], missing: [], questions: [], risks: [] });
-const SHIP = JSON.stringify({ scores: { fidelity: 5, specificity: 4, structure: 5, output_spec: 4, uncertainty: 4, concision: 5 }, problems: [], dropped_facts: [], invented_facts: [], verdict: 'ship' });
-const REVISE = JSON.stringify({ scores: { fidelity: 3, specificity: 3, structure: 3, output_spec: 2, uncertainty: 2, concision: 4 }, problems: [{ issue: 'No output format', fix: 'Ask for a ranked list' }], dropped_facts: [], invented_facts: [], verdict: 'revise' });
+const SHIP = JSON.stringify({ scores: { fidelity: 5, specificity: 4, structure: 5, output_spec: 4, restraint: 4, concision: 5 }, problems: [], dropped_facts: [], invented_facts: [], verdict: 'ship' });
+const REVISE = JSON.stringify({ scores: { fidelity: 3, specificity: 3, structure: 3, output_spec: 2, restraint: 2, concision: 4 }, problems: [{ issue: 'No output format', fix: 'Ask for a ranked list' }], dropped_facts: [], invented_facts: [], verdict: 'revise' });
 
 test('parseJson tolerates fences and surrounding prose, rejects junk', () => {
   assert.deepEqual(parseJson('{"a":1}'), { a: 1 });
@@ -178,7 +178,7 @@ test('abTest never tells the judge which answer is which', async () => {
 
 test('meanScore: penalises dropped and invented facts, ignores out-of-range scores', () => {
   assert.equal(meanScore(JSON.parse(SHIP)).toFixed(2), '4.50');
-  assert.equal(meanScore({ scores: { fidelity: 5, specificity: 5, structure: 5, output_spec: 5, uncertainty: 5, concision: 5 }, dropped_facts: ['x'], invented_facts: ['y'] }), 4);
+  assert.equal(meanScore({ scores: { fidelity: 5, specificity: 5, structure: 5, output_spec: 5, restraint: 5, concision: 5 }, dropped_facts: ['x'], invented_facts: ['y'] }), 4);
   assert.equal(meanScore({ scores: { fidelity: 99 } }), 0);
   assert.equal(meanScore(null), 0);
 });
@@ -212,4 +212,12 @@ test('optimize: among failing candidates, the one missing fewer facts wins even 
   const model = scripted({ diagnose: DIAG, draft: slightlyBetter + ' ', critique: REVISE, refine: garbage });
   const out = await optimize({ input: INPUT + ' Also 12 more things 99.', target: 'claude', complete: model, maxRounds: 1 });
   assert.equal(out.prompt.includes('P0171'), true);
+});
+
+test('lint: maxWords makes an over-long prompt an error the refine loop can act on', () => {
+  const long = Array(200).fill('word').join(' ');
+  const r = lint({ input: 'short request', output: long, maxWords: 100 });
+  assert.equal(r.ok, false);
+  assert.match(r.errors[0], /Too long: 200 words/);
+  assert.equal(lint({ input: 'short request', output: 'brief prompt', maxWords: 100 }).ok, true);
 });

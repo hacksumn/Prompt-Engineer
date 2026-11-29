@@ -38,7 +38,7 @@
   };
 
   const TARGET_LABELS = { claude: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok', generic: 'Any model' };
-  const SCORE_LABELS = { fidelity: 'Keeps your facts', specificity: 'Specific', structure: 'Structure', output_spec: 'Output spec', uncertainty: 'Handles unknowns', concision: 'Concise' };
+  const SCORE_LABELS = { fidelity: 'Keeps your facts', specificity: 'Specific', structure: 'Structure', output_spec: 'Output spec', restraint: 'Restraint', concision: 'Concise' };
 
   async function loadSettings() {
     const r = await window.aim.getSettings();

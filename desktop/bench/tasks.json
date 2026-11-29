@@ -1,0 +1,12 @@
+[
+ {"id":"truck","input":"My 2019 F-150 has a P0171 code and runs rough at idle. I replaced the MAF sensor for $240 and nothing changed. Help me find the cause."},
+ {"id":"script","input":"make me a python script that watches a folder and uploads new csv files to google drive, i use windows"},
+ {"id":"tailscale","input":"my tailscale camera stream from my pc keeps freezing on my phone after a few minutes. pc is windows 11, phone is android. what do i check"},
+ {"id":"resume","input":"rewrite my resume bullet: worked on the crypto mining machines and kept them running. i want AI automation jobs"},
+ {"id":"loan","input":"should i pay off a 7.9% car loan with 14k left or put the money in index funds. i already have 6 months emergency fund"},
+ {"id":"email","input":"write an email to my landlord, the AC has been broken for 5 days, I texted him twice already, be firm but polite"},
+ {"id":"logreg","input":"explain how logistic regression works for predicting baseball game outcomes and which features matter most"},
+ {"id":"plan","input":"give me a 4 week plan to get comfortable speaking on camera, 10 minutes a day"},
+ {"id":"llm","input":"ollama local llm vs paying for an api for a small business that answers about 200 customer emails a day, which is better"},
+ {"id":"trivial","input":"whats wrong with this python: for i in range(10) print(i)"}
+]

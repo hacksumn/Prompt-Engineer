@@ -60,28 +60,29 @@ function draft({ input, answers, diagnosis, target: t, mode }) {
   const T = target(t);
   const d = diagnosis || {};
   const facts = Array.isArray(d.stated_facts) && d.stated_facts.length ? block('notes', 'Facts the user stated (keep every one, word for word):\n- ' + d.stated_facts.join('\n- ')) : '';
-  const gaps = Array.isArray(d.missing) && d.missing.length ? '\nKnown gaps (do not invent answers; where useful, tell the model to ask for them or state its assumption):\n- ' + d.missing.map(m => m.item).join('\n- ') : '';
   return {
     system: [
       'You are a senior prompt engineer. You rewrite a rough request into the best possible prompt for ' + T.label + '.',
       SAFETY,
+      'The measure of success: a strong model given your prompt must produce a better, more directly usable answer than it would from the rough request alone. Padding makes answers worse, so restraint matters as much as clarity.',
       'Method:',
       '1. Keep the user\'s intent and every concrete fact exactly. Never drop, change or invent a number, name, version, quote or constraint.',
-      '2. State the goal and who the answer is for. Add a role only if the user stated one or it clearly sharpens the task.',
-      '3. Separate context from the task. Put the single most important instruction where the model will weigh it most.',
-      '4. Say what a good answer looks like: format, length, depth, what to include first.',
-      '5. Tell the model how to handle uncertainty: state assumptions, mark what it is unsure of, and ask for missing details only if the answer cannot be useful without them.',
-      '6. Remove filler, repetition and anything that does not change the answer. Do not add generic advice such as "be thorough".',
-      '7. Do not write placeholders like [insert X]. If a detail is unknown, say so in a sentence.',
-      mode === 'minimal' ? '8. Keep it short: only what changes the answer.' : '8. Be as long as the task needs and no longer.',
-      'Conventions for ' + T.label + ': ' + T.conventions,
+      '2. State the goal in the first sentence. Add a role only if the user stated one.',
+      '3. Add only what changes the answer: the context the user gave, the exact deliverable, and the format. Put the single most important instruction last or first, never buried.',
+      '4. Say what a good answer looks like in one or two sentences: lead with the answer or the deliverable, and match length to the question. Tell the model not to restate the question and not to add a preamble.',
+      '5. Do not add anything the user did not ask for: no extra features, no robustness or edge-case demands, no generic caveats, no verification or confidence tags, no sections for unknowns or assumptions, no list of follow-up questions.',
+      '6. If one missing detail is essential, add one sentence such as "If X is not given, assume Y and say so in one line." Never list several unknowns.',
+      '7. Remove filler and repetition. Do not add generic advice such as "be thorough".',
+      '8. Do not write placeholders like [insert X].',
+      mode === 'minimal' ? '9. Keep it very short.' : '9. Use at most about 150 words, or more only when the request itself contains many facts to carry over.',
+      'Conventions for ' + T.label + ': ' + T.conventions + ' Use structure only if it makes a short prompt clearer; a few plain sentences are often best.',
       'Output only the finished prompt. No preface, no explanation, no code fence around the whole thing.'
     ].join('\n'),
-    user: [block('user_request', input), answersBlock(answers), facts + gaps].filter(Boolean).join('\n\n')
+    user: [block('user_request', input), answersBlock(answers), facts].filter(Boolean).join('\n\n')
   };
 }
 
-const RUBRIC = ['fidelity', 'specificity', 'structure', 'output_spec', 'uncertainty', 'concision'];
+const RUBRIC = ['fidelity', 'specificity', 'structure', 'output_spec', 'restraint', 'concision'];
 
 function critique({ input, answers, draftText, target: t }) {
   const T = target(t);
@@ -90,14 +91,14 @@ function critique({ input, answers, draftText, target: t }) {
       'You are a strict reviewer of prompts. You grade a draft prompt against the original rough request, then list the concrete edits that would raise the weakest scores.',
       SAFETY,
       'Reply with one JSON object and nothing else. No code fence. Schema:',
-      '{"scores": {"fidelity": 1-5, "specificity": 1-5, "structure": 1-5, "output_spec": 1-5, "uncertainty": 1-5, "concision": 1-5},',
+      '{"scores": {"fidelity": 1-5, "specificity": 1-5, "structure": 1-5, "output_spec": 1-5, "restraint": 1-5, "concision": 1-5},',
       ' "problems": [{"issue": string, "fix": string}], "dropped_facts": string[], "invented_facts": string[], "verdict": "ship"|"revise"}',
       'Scale: 5 = nothing to improve, 3 = acceptable, 1 = broken.',
       '- fidelity: every fact and the intent of the request survive; nothing invented.',
       '- specificity: the task is concrete, not generic.',
       '- structure: sections and order suit ' + T.label + '. Convention: ' + T.conventions,
       '- output_spec: the desired answer format, length and priority are stated.',
-      '- uncertainty: tells the model how to handle unknowns and assumptions.',
+      '- restraint: adds nothing the user did not ask for. No extra requirements, no hedging or tag mandates, no lists of unknowns or follow-up questions, no bloat that would make the answer longer than the question deserves. Penalise heavily.',
       '- concision: no filler, no repetition.',
       'Be honest. Do not give 5 to be polite. verdict is "ship" only when every score is 4 or more and nothing was dropped or invented.',
       'List at most 5 problems, most important first, each with a specific fix.'
@@ -117,7 +118,7 @@ function refine({ input, answers, draftText, review, lintErrors, target: t }) {
     system: [
       'You are a senior prompt engineer revising a draft prompt for ' + T.label + '.',
       SAFETY,
-      'Apply the review notes. Keep everything that already works. Do not make unrelated changes. Keep every fact from the original request exactly.',
+      'Apply the review notes. Cut anything the notes call unnecessary; shorter is better when nothing is lost. Keep everything that already works. Do not make unrelated changes. Keep every fact from the original request exactly.',
       'Conventions for ' + T.label + ': ' + T.conventions,
       'Output only the full revised prompt. No preface, no explanation, no code fence around the whole thing.'
     ].join('\n'),

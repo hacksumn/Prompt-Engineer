@@ -91,6 +91,8 @@ async function optimize(opts) {
   const combinedInput = input; // anchors are checked against what the user actually typed
   const answerText = answers.map(a => a && a.a).filter(Boolean).join('\n');
   const checkAgainst = combinedInput + (answerText ? '\n' + answerText : '');
+  const inWordCount = (checkAgainst.match(/\S+/g) || []).length;
+  const maxWords = mode === 'minimal' ? Math.max(90, inWordCount * 4) : Math.max(170, inWordCount * 7);
 
   let diagnosis = opts.diagnosis || null;
   if (!diagnosis) {
@@ -105,7 +107,7 @@ async function optimize(opts) {
   const candidates = [];
   const rounds = [];
   for (let round = 0; round <= maxRounds; round++) {
-    const l = lint({ input: checkAgainst, output: current, target });
+    const l = lint({ input: checkAgainst, output: current, target, maxWords });
     onProgress({ step: 'critique', message: round === 0 ? 'Grading the first version' : 'Grading revision ' + round, round });
     let review = null;
     try {

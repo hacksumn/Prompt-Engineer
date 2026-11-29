@@ -86,7 +86,7 @@ function balancedTags(text) {
  * errors  = defects that justify another refinement pass
  * warnings = worth showing the user
  */
-function lint({ input, output, target = 'generic' }) {
+function lint({ input, output, target = 'generic', maxWords = 0 }) {
   const errors = [];
   const warnings = [];
   const text = String(output || '');
@@ -107,6 +107,7 @@ function lint({ input, output, target = 'generic' }) {
   const words = (text.match(/\S+/g) || []).length;
   const inWords = (String(input || '').match(/\S+/g) || []).length;
   if (inWords >= 8 && words < inWords * 0.8) warnings.push('The result is shorter than your input. Something may have been dropped.');
+  if (maxWords && words > maxWords) errors.push('Too long: ' + words + ' words. Cut it to about ' + maxWords + ' words or fewer by removing anything that does not change the answer.');
   if (words > Math.max(1200, inWords * 25)) warnings.push('The result is very long. Long prompts can bury the real request.');
 
   if (target === 'claude') {
